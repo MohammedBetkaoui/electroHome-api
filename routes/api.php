@@ -53,3 +53,26 @@ Route::prefix('auth')->name('auth.')->group(function () {
     });
 
 });
+
+/*
+|--------------------------------------------------------------------------
+| API Routes — Admin
+|--------------------------------------------------------------------------
+|
+| Routes réservées à l'administration.
+|
+*/
+Route::prefix('admin')->name('admin.')->middleware(['auth:sanctum', 'admin'])->group(function () {
+    
+    // GET /api/admin/references (Marques & Catégories pour les selects)
+    Route::get('/references', [\App\Http\Controllers\Admin\ReferenceController::class, 'index'])
+        ->name('references.index');
+
+    // CRUD Produits
+    Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
+
+    Route::patch('categories/{category}/toggle', [\App\Http\Controllers\Admin\CategoryController::class, 'toggleStatus'])
+        ->name('categories.toggle');
+    Route::apiResource('categories', \App\Http\Controllers\Admin\CategoryController::class);
+
+});
