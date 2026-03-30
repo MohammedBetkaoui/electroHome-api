@@ -5,74 +5,83 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\OrderController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| API Routes — ElectroHome Auth
+| API Routes — ElectroHome
 |--------------------------------------------------------------------------
-|
-| Routes d'authentification sécurisées avec rate limiting.
-|
-| Publiques    : register, login, forgot-password, reset-password
-| Protégées    : logout, me (→ middleware auth:sanctum)
-|
 */
 
+// ── Auth publique ──────────────────────────────────────────────────────────
 Route::prefix('auth')->name('auth.')->group(function () {
 
-    // ── Routes publiques ───────────────────────────────────────────
-    
-    // POST /api/auth/register
-    Route::post('/register', RegisterController::class)
-        ->name('register');
+    Route::post('/register', RegisterController::class)->name('register');
+    Route::post('/login', LoginController::class)->name('login');
+    Route::post('/password/forgot', [PasswordResetController::class, 'sendLink'])->name('password.forgot');
+    Route::post('/password/reset', [PasswordResetController::class, 'reset'])->name('password.reset');
 
-    // POST /api/auth/login
-    Route::post('/login', LoginController::class)
-        ->name('login');
-
-    // POST /api/auth/password/forgot
-    Route::post('/password/forgot', [PasswordResetController::class, 'sendLink'])
-        ->name('password.forgot');
-
-    // POST /api/auth/password/reset
-    Route::post('/password/reset', [PasswordResetController::class, 'reset'])
-        ->name('password.reset');
-
-    // ── Routes protégées (Bearer token Sanctum requis) ────────────
+    // Routes protégées
     Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/me', MeController::class)->name('me');
+        Route::post('/logout', LogoutController::class)->name('logout');
+    });
+});
 
-        // GET /api/auth/me
-        Route::get('/me', MeController::class)
-            ->name('me');
+// ── Routes authentifiées (clients) ────────────────────────────────────────
+Route::middleware('auth:sanctum')->group(function () {
 
-        // POST /api/auth/logout
-        Route::post('/logout', LogoutController::class)
-            ->name('logout');
-
+    // Commandes client
+    Route::prefix('orders')->name('orders.')->group(function () {
+        Route::get('/',          [OrderController::class, 'index'])->name('index');
+        Route::post('/',         [OrderController::class, 'store'])->name('store');
+        Route::get('/{order}',   [OrderController::class, 'show'])->name('show');
+        Route::delete('/{order}',[OrderController::class, 'cancel'])->name('cancel');
     });
 
 });
 
-/*
-|--------------------------------------------------------------------------
-| API Routes — Admin
-|--------------------------------------------------------------------------
-|
-| Routes réservées à l'administration.
-|
-*/
-Route::prefix('admin')->name('admin.')->middleware(['auth:sanctum', 'admin'])->group(function () {
-    
-    // GET /api/admin/references (Marques & Catégories pour les selects)
+// ── Admin ─────────────────────────────────────────────────────────────────
+Route::prefix('admin')
+    ->name('admin.')
+    ->middleware(['auth:sanctum', 'admin'])
+    ->group(function () {
+
+    // Références (marques + catégories pour selects)
     Route::get('/references', [\App\Http\Controllers\Admin\ReferenceController::class, 'index'])
         ->name('references.index');
 
-    // CRUD Produits
+    // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
 
+    // Catégories
     Route::patch('categories/{category}/toggle', [\App\Http\Controllers\Admin\CategoryController::class, 'toggleStatus'])
         ->name('categories.toggle');
     Route::apiResource('categories', \App\Http\Controllers\Admin\CategoryController::class);
+
+    // Commandes admin ──────────────────────────────────────────────────────
+    Route::prefix('orders')->name('orders.')->group(function () {
+
+        // Statistiques (avant la route show pour éviter conflict de route)
+        Route::get('/stats',  [\App\Http\Controllers\Admin\OrderController::class, 'stats'])
+            ->name('stats');
+
+        // Export CSV
+        Route::get('/export', [\App\Http\Controllers\Admin\OrderController::class, 'export'])
+            ->name('export');
+
+        // CRUD
+        Route::get('/',             [\App\Http\Controllers\Admin\OrderController::class, 'index'])->name('index');
+        Route::get('/{order}',      [\App\Http\Controllers\Admin\OrderController::class, 'show'])->name('show');
+
+        // Changement de statut
+        Route::patch('/{order}/status', [\App\Http\Controllers\Admin\OrderController::class, 'updateStatus'])
+            ->name('update-status');
+
+        // Notes internes
+        Route::patch('/{order}/notes', [\App\Http\Controllers\Admin\OrderController::class, 'updateNotes'])
+            ->name('update-notes');
+    });
 
 });
