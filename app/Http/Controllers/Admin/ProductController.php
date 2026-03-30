@@ -174,6 +174,7 @@ class ProductController extends Controller
         // Supprimer toutes les images liées du stockage
         $images = ProductImage::where('product_id', $product->id)->get();
         foreach ($images as $img) {
+            /** @var ProductImage $img */
             Storage::disk('public')->delete($img->url);
             $img->delete();
         }
