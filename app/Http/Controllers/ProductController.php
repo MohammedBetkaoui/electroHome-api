@@ -11,10 +11,20 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $limit = max(0, min((int) $request->query('limit', 0), 24));
+        $ids = collect(explode(',', (string) $request->query('ids', '')))
+            ->map(fn (string $id) => trim($id))
+            ->filter(fn (string $id) => $id !== '' && ctype_digit($id))
+            ->map(fn (string $id) => (int) $id)
+            ->unique()
+            ->values();
 
         $query = $this->catalogQuery()
             ->orderByDesc('created_at')
             ->orderByDesc('id');
+
+        if ($ids->isNotEmpty()) {
+            $query->whereIn('id', $ids->all());
+        }
 
         if ($limit > 0) {
             $query->limit($limit);

@@ -7,54 +7,26 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
-    /**
-     * Lister les produits (Admin) avec pagination
-     */
     public function index(): JsonResponse
     {
-        // On charge les relations pour avoir le nom de marque et categorie + image principale
-        $products = Product::with(['brand:id,name', 'category:id,name', 'mainImage'])
-            ->orderBy('id', 'desc')
+        $products = Product::with(['brand:id,name', 'category:id,name', 'mainImage', 'images'])
+            ->orderByDesc('id')
             ->get()
-            ->map(function ($product) {
-                return [
-                    'id' => $product->id,
-                    'slug' => $product->slug,
-                    'name' => $product->name,
-                    'sku' => $product->sku,
-                    'brand_id' => $product->brand_id,
-                    'category_id' => $product->category_id,
-                    'brand' => $product->brand?->name,
-                    'category' => $product->category?->name,
-                    'price' => (float) $product->price,
-                    'oldPrice' => $product->old_price ? (float) $product->old_price : null,
-                    'stock' => (int) $product->stock,
-                    'status' => $product->status,
-                    // Si on a une image locale, on génère l'URL complète
-                    'image' => $product->mainImage 
-                                ? asset('storage/' . $product->mainImage->url) 
-                                : null,
-                    'energy' => $product->energy_class,
-                    'specs' => $product->specs,
-                    'description' => $product->description,
-                    'createdAt' => $product->created_at ? $product->created_at->format('Y-m-d') : null,
-                ];
-            });
+            ->map(fn (Product $product) => $this->transformAdminProduct($product))
+            ->values();
 
         return response()->json([
             'status' => 'success',
-            'data' => $products
+            'data' => $products,
         ]);
     }
 
-    /**
-     * Stocker un nouveau produit
-     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -69,7 +41,9 @@ class ProductController extends Controller
             'energy' => 'nullable|string|max:10',
             'specs' => 'nullable|string',
             'description' => 'nullable|string',
-            'image_file' => 'nullable|image|max:2048', // Validation de l'image (2MB max)
+            'image_file' => 'nullable|image|max:2048',
+            'image_files' => 'nullable|array|max:8',
+            'image_files.*' => 'image|max:2048',
         ]);
 
         $product = Product::create([
@@ -87,26 +61,15 @@ class ProductController extends Controller
             'description' => $validated['description'] ?? null,
         ]);
 
-        // Gestion de l'upload d'image
-        if ($request->hasFile('image_file')) {
-            $path = $request->file('image_file')->store('products', 'public');
-            ProductImage::create([
-                'product_id' => $product->id,
-                'url' => $path,
-                'position' => 0,
-                'is_main' => 1
-            ]);
-        }
+        $this->storeProductImages($product, $this->extractImageFiles($request));
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Produit ajouté avec succès'
+            'message' => 'Produit ajoute avec succes',
+            'data' => $this->transformAdminProduct($product->fresh(['brand', 'category', 'mainImage', 'images'])),
         ], 201);
     }
 
-    /**
-     * Mettre à jour un produit
-     */
     public function update(Request $request, $id): JsonResponse
     {
         $product = Product::findOrFail($id);
@@ -124,11 +87,15 @@ class ProductController extends Controller
             'specs' => 'nullable|string',
             'description' => 'nullable|string',
             'image_file' => 'nullable|image|max:2048',
+            'image_files' => 'nullable|array|max:8',
+            'image_files.*' => 'image|max:2048',
         ]);
 
         $product->update([
             'name' => $validated['name'],
-            'slug' => $product->name !== $validated['name'] ? Str::slug($validated['name']) . '-' . Str::random(5) : $product->slug,
+            'slug' => $product->name !== $validated['name']
+                ? Str::slug($validated['name']) . '-' . Str::random(5)
+                : $product->slug,
             'sku' => $validated['sku'],
             'brand_id' => $validated['brand_id'],
             'category_id' => $validated['category_id'],
@@ -141,49 +108,116 @@ class ProductController extends Controller
             'description' => $validated['description'] ?? null,
         ]);
 
-        // Si une nouvelle image est envoyée, on supprime l'ancienne et on upload la nouvelle
-        if ($request->hasFile('image_file')) {
-            $oldMain = call_user_func([$product, 'mainImage'])->first();
-            if ($oldMain && method_exists($oldMain, 'delete')) {
-                Storage::disk('public')->delete($oldMain->url);
-                $oldMain->delete();
-            }
+        $uploadedImages = $this->extractImageFiles($request);
 
-            $path = $request->file('image_file')->store('products', 'public');
-            ProductImage::create([
-                'product_id' => $product->id,
-                'url' => $path,
-                'position' => 0,
-                'is_main' => 1
-            ]);
+        if ($uploadedImages !== []) {
+            $this->deleteProductImages($product);
+            $this->storeProductImages($product, $uploadedImages);
         }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Produit mis à jour avec succès'
+            'message' => 'Produit mis a jour avec succes',
+            'data' => $this->transformAdminProduct($product->fresh(['brand', 'category', 'mainImage', 'images'])),
         ]);
     }
 
-    /**
-     * Supprimer un produit
-     */
     public function destroy($id): JsonResponse
     {
         $product = Product::findOrFail($id);
 
-        // Supprimer toutes les images liées du stockage
-        $images = ProductImage::where('product_id', $product->id)->get();
-        foreach ($images as $img) {
-            /** @var ProductImage $img */
-            Storage::disk('public')->delete($img->url);
-            $img->delete();
-        }
-
+        $this->deleteProductImages($product);
         $product->delete();
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Produit supprimé avec succès'
+            'message' => 'Produit supprime avec succes',
         ]);
+    }
+
+    /**
+     * @return UploadedFile[]
+     */
+    private function extractImageFiles(Request $request): array
+    {
+        $files = [];
+
+        if ($request->hasFile('image_files')) {
+            foreach ((array) $request->file('image_files', []) as $file) {
+                if ($file instanceof UploadedFile) {
+                    $files[] = $file;
+                }
+            }
+        }
+
+        if ($request->hasFile('image_file')) {
+            $singleFile = $request->file('image_file');
+
+            if ($singleFile instanceof UploadedFile) {
+                array_unshift($files, $singleFile);
+            }
+        }
+
+        return array_values($files);
+    }
+
+    /**
+     * @param UploadedFile[] $files
+     */
+    private function storeProductImages(Product $product, array $files): void
+    {
+        foreach ($files as $index => $file) {
+            $path = $file->store('products', 'public');
+
+            ProductImage::create([
+                'product_id' => $product->id,
+                'url' => $path,
+                'position' => $index,
+                'is_main' => $index === 0 ? 1 : 0,
+            ]);
+        }
+    }
+
+    private function deleteProductImages(Product $product): void
+    {
+        $images = ProductImage::where('product_id', $product->id)->get();
+
+        foreach ($images as $image) {
+            Storage::disk('public')->delete($image->url);
+            $image->delete();
+        }
+    }
+
+    private function transformAdminProduct(Product $product): array
+    {
+        $images = $product->images
+            ->sortBy('position')
+            ->map(fn (ProductImage $image) => asset('storage/' . $image->url))
+            ->values();
+
+        $mainImageUrl = $product->mainImage
+            ? asset('storage/' . $product->mainImage->url)
+            : $images->first();
+
+        return [
+            'id' => $product->id,
+            'slug' => $product->slug,
+            'name' => $product->name,
+            'sku' => $product->sku,
+            'brand_id' => $product->brand_id,
+            'category_id' => $product->category_id,
+            'brand' => $product->brand?->name,
+            'category' => $product->category?->name,
+            'price' => (float) $product->price,
+            'oldPrice' => $product->old_price ? (float) $product->old_price : null,
+            'stock' => (int) $product->stock,
+            'status' => $product->status,
+            'image' => $mainImageUrl,
+            'images' => $images,
+            'energy' => $product->energy_class,
+            'specs' => $product->specs,
+            'description' => $product->description,
+            'createdAt' => $product->created_at ? $product->created_at->format('Y-m-d') : null,
+        ];
     }
 }
