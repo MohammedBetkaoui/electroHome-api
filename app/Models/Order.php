@@ -92,7 +92,8 @@ class Order extends Model
     {
         $transitions = [
             'pending'    => ['confirmed', 'cancelled'],
-            'confirmed'  => ['preparing', 'cancelled'],
+            'confirmed'  => ['processing', 'cancelled'],
+            'processing' => ['shipped', 'cancelled'],
             'preparing'  => ['shipped', 'cancelled'],
             'shipped'    => ['delivered', 'returned'],
             'delivered'  => ['returned'],
@@ -108,6 +109,6 @@ class Order extends Model
 
     public function isCancellable(): bool
     {
-        return in_array($this->status, ['pending', 'confirmed', 'preparing']);
+        return in_array($this->status, ['pending', 'confirmed', 'processing', 'preparing']);
     }
 }

@@ -22,7 +22,7 @@ class OrderController extends Controller
     {
         $request->validate([
             'search'   => 'nullable|string|max:100',
-            'status'   => 'nullable|string|in:pending,confirmed,preparing,shipped,delivered,cancelled,returned',
+            'status'   => 'nullable|string|in:pending,confirmed,processing,preparing,shipped,delivered,cancelled,returned',
             'sort_by'  => 'nullable|string|in:created_at,total_ttc,status',
             'sort_dir' => 'nullable|string|in:asc,desc',
             'per_page' => 'nullable|integer|min:1|max:100',
@@ -47,7 +47,7 @@ class OrderController extends Controller
         }
 
         if ($status = $request->status) {
-            $query->where('status', $status);
+            $query->where('status', $this->normalizeStatus($status));
         }
 
         // Tri
@@ -101,12 +101,12 @@ class OrderController extends Controller
             'status' => [
                 'required',
                 'string',
-                Rule::in(['pending', 'confirmed', 'preparing', 'shipped', 'delivered', 'cancelled', 'returned']),
+                Rule::in(['pending', 'confirmed', 'processing', 'preparing', 'shipped', 'delivered', 'cancelled', 'returned']),
             ],
             'note' => 'nullable|string|max:500',
         ]);
 
-        $newStatus = $validated['status'];
+        $newStatus = $this->normalizeStatus($validated['status']);
 
         // Vérification de la transition autorisée
         if (! $order->canTransitionTo($newStatus)) {
@@ -185,7 +185,7 @@ class OrderController extends Controller
             COUNT(*) as total,
             SUM(CASE WHEN status = 'pending'   THEN 1 ELSE 0 END) as pending,
             SUM(CASE WHEN status = 'confirmed' THEN 1 ELSE 0 END) as confirmed,
-            SUM(CASE WHEN status = 'preparing' THEN 1 ELSE 0 END) as preparing,
+            SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as processing,
             SUM(CASE WHEN status = 'shipped'   THEN 1 ELSE 0 END) as shipped,
             SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) as delivered,
             SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled,
@@ -204,7 +204,8 @@ class OrderController extends Controller
                 'total'             => (int) $stats->total,
                 'pending'           => (int) $stats->pending,
                 'confirmed'         => (int) $stats->confirmed,
-                'preparing'         => (int) $stats->preparing,
+                'processing'        => (int) $stats->processing,
+                'preparing'         => (int) $stats->processing,
                 'shipped'           => (int) $stats->shipped,
                 'delivered'         => (int) $stats->delivered,
                 'cancelled'         => (int) $stats->cancelled,
@@ -361,13 +362,19 @@ class OrderController extends Controller
     private function getAllowedTransitions(string $status): array
     {
         $transitions = [
-            'pending'   => ['confirmed', 'cancelled'],
-            'confirmed' => ['preparing', 'cancelled'],
-            'preparing' => ['shipped', 'cancelled'],
-            'shipped'   => ['delivered', 'returned'],
-            'delivered' => ['returned'],
+            'pending'    => ['confirmed', 'cancelled'],
+            'confirmed'  => ['processing', 'cancelled'],
+            'processing' => ['shipped', 'cancelled'],
+            'preparing'  => ['shipped', 'cancelled'],
+            'shipped'    => ['delivered', 'returned'],
+            'delivered'  => ['returned'],
         ];
 
         return $transitions[$status] ?? [];
+    }
+
+    private function normalizeStatus(string $status): string
+    {
+        return $status === 'preparing' ? 'processing' : $status;
     }
 }
