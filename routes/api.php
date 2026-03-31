@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Route;
 // ── Auth publique ──────────────────────────────────────────────────────────
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
+Route::get('/checkout/options', [CheckoutController::class, 'options'])->name('checkout.options');
+Route::post('/checkout/preview', [CheckoutController::class, 'preview'])->name('checkout.preview');
 
 Route::prefix('auth')->name('auth.')->group(function () {
 
@@ -35,6 +38,8 @@ Route::prefix('auth')->name('auth.')->group(function () {
 
 // ── Routes authentifiées (clients) ────────────────────────────────────────
 Route::middleware('auth:sanctum')->group(function () {
+
+    Route::get('/checkout/addresses', [CheckoutController::class, 'addresses'])->name('checkout.addresses');
 
     // Commandes client
     Route::prefix('orders')->name('orders.')->group(function () {
