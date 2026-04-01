@@ -114,6 +114,13 @@ class OrderController extends Controller
 
     public function store(StoreOrderRequest $request): JsonResponse
     {
+        if ($request->user() && ($request->user()->isAdmin() || $request->user()->role?->name === 'admin')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Les administrateurs ne sont pas autorisés à passer des commandes.',
+            ], 403);
+        }
+
         try {
             $order = $this->orderService->createOrder($request, $request->user());
 

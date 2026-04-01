@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ReturnController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -47,6 +48,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/',         [OrderController::class, 'store'])->name('store');
         Route::get('/{order}',   [OrderController::class, 'show'])->name('show');
         Route::delete('/{order}',[OrderController::class, 'cancel'])->name('cancel');
+    });
+
+    // Retours client
+    Route::prefix('returns')->name('returns.')->group(function () {
+        Route::get('/reasons', [ReturnController::class, 'reasons'])->name('reasons');
+        Route::get('/',        [ReturnController::class, 'index'])->name('index');
+        Route::post('/',       [ReturnController::class, 'store'])->name('store');
+        Route::get('/{return}',[ReturnController::class, 'show'])->name('show');
     });
 
 });
@@ -90,6 +99,16 @@ Route::prefix('admin')
 
         // Notes internes
         Route::patch('/{order}/notes', [\App\Http\Controllers\Admin\OrderController::class, 'updateNotes'])
+            ->name('update-notes');
+    });
+
+    // Retours admin
+    Route::prefix('returns')->name('returns.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\ReturnController::class, 'index'])->name('index');
+        Route::get('/{return}', [\App\Http\Controllers\Admin\ReturnController::class, 'show'])->name('show');
+        Route::patch('/{return}/status', [\App\Http\Controllers\Admin\ReturnController::class, 'updateStatus'])
+            ->name('update-status');
+        Route::patch('/{return}/notes', [\App\Http\Controllers\Admin\ReturnController::class, 'updateNotes'])
             ->name('update-notes');
     });
 

@@ -95,7 +95,7 @@ class Order extends Model
             'confirmed'  => ['processing', 'cancelled'],
             'processing' => ['shipped', 'cancelled'],
             'preparing'  => ['shipped', 'cancelled'],
-            'shipped'    => ['delivered', 'returned'],
+            'shipped'    => ['delivered', 'returned', 'cancelled'],
             'delivered'  => ['returned'],
         ];
 

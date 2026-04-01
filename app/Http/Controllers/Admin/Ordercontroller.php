@@ -6,6 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
+use App\Models\ProductReturn;
+use App\Models\ReturnItem;
+use App\Models\ReturnReason;
+use App\Models\ReturnStatusHistory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -107,6 +111,9 @@ class OrderController extends Controller
         ]);
 
         $newStatus = $this->normalizeStatus($validated['status']);
+        $oldStatus = $order->status;
+        $autoNote = $this->getAutoOrderNote($oldStatus, $newStatus);
+        $historyNote = $validated['note'] ?? $autoNote;
 
         // Vérification de la transition autorisée
         if (! $order->canTransitionTo($newStatus)) {
@@ -116,8 +123,7 @@ class OrderController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($order, $newStatus, $validated, $request) {
-            $oldStatus = $order->status;
+        DB::transaction(function () use ($order, $newStatus, $historyNote, $autoNote, $oldStatus, $request) {
 
             $order->update(['status' => $newStatus]);
 
@@ -125,7 +131,7 @@ class OrderController extends Controller
             OrderStatusHistory::create([
                 'order_id'   => $order->id,
                 'status'     => $newStatus,
-                'note'       => $validated['note'] ?? null,
+                'note'       => $historyNote,
                 'created_by' => $request->user()->id,
             ]);
 
@@ -138,6 +144,8 @@ class OrderController extends Controller
                     }
                 }
             }
+
+            $this->maybeCreateAutoReturn($order, $oldStatus, $newStatus, $autoNote, $request->user()->id);
 
             Log::info("Commande {$order->order_number} : statut changé de {$oldStatus} à {$newStatus}", [
                 'order_id'  => $order->id,
@@ -366,7 +374,7 @@ class OrderController extends Controller
             'confirmed'  => ['processing', 'cancelled'],
             'processing' => ['shipped', 'cancelled'],
             'preparing'  => ['shipped', 'cancelled'],
-            'shipped'    => ['delivered', 'returned'],
+            'shipped'    => ['delivered', 'returned', 'cancelled'],
             'delivered'  => ['returned'],
         ];
 
@@ -376,5 +384,80 @@ class OrderController extends Controller
     private function normalizeStatus(string $status): string
     {
         return $status === 'preparing' ? 'processing' : $status;
+    }
+
+    private function getAutoOrderNote(string $oldStatus, string $newStatus): ?string
+    {
+        if ($oldStatus === 'shipped' && $newStatus === 'cancelled') {
+            return 'Client absent lors de la livraison.';
+        }
+
+        if ($oldStatus === 'shipped' && $newStatus === 'returned') {
+            return 'Refuse a la livraison.';
+        }
+
+        return null;
+    }
+
+    private function shouldAutoReturn(string $oldStatus, string $newStatus): bool
+    {
+        return $oldStatus === 'shipped' && in_array($newStatus, ['returned', 'cancelled']);
+    }
+
+    private function maybeCreateAutoReturn(Order $order, string $oldStatus, string $newStatus, ?string $note, int $adminId): void
+    {
+        if (! $this->shouldAutoReturn($oldStatus, $newStatus)) {
+            return;
+        }
+
+        $reasonCode = $newStatus === 'cancelled' ? 'customer_absent' : 'refused_delivery';
+        $reason = ReturnReason::where('code', $reasonCode)->first();
+
+        if (! $reason) {
+            return;
+        }
+
+        $exists = ProductReturn::query()
+            ->where('order_id', $order->id)
+            ->whereNotIn('status', ['rejected'])
+            ->exists();
+
+        if ($exists) {
+            return;
+        }
+
+        $order->loadMissing('items.product');
+
+        $return = ProductReturn::create([
+            'return_number' => ProductReturn::generateNumber(),
+            'order_id' => $order->id,
+            'user_id' => $order->user_id,
+            'reason_id' => $reason->id,
+            'reason_detail' => $note ?: $reason->label,
+            'refund_amount' => 0,
+            'refund_method' => null,
+            'status' => 'pending',
+            'admin_notes' => $note,
+            'photos_count' => 0,
+        ]);
+
+        foreach ($order->items as $item) {
+            ReturnItem::create([
+                'return_id' => $return->id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product_name,
+                'sku' => $item->product?->sku ?? '',
+                'unit_price' => (float) $item->unit_price,
+                'quantity' => (int) $item->quantity,
+            ]);
+        }
+
+        ReturnStatusHistory::create([
+            'return_id' => $return->id,
+            'status' => 'pending',
+            'note' => $note ?: 'Retour cree automatiquement.',
+            'created_by' => $adminId,
+            'created_at' => now(),
+        ]);
     }
 }

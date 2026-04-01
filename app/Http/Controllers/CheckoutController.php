@@ -56,6 +56,13 @@ class CheckoutController extends Controller
 
     public function preview(PreviewOrderRequest $request): JsonResponse
     {
+        if ($request->user() && ($request->user()->isAdmin() || $request->user()->role?->name === 'admin')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Les administrateurs ne sont pas autorisés à passer des commandes.',
+            ], 403);
+        }
+
         return response()->json([
             'status' => 'success',
             'data' => $this->orderService->preview($request->validated()),
