@@ -27,6 +27,16 @@ class ProductController extends Controller
         ]);
     }
 
+    public function show($id): JsonResponse
+    {
+        $product = Product::with(['brand:id,name', 'category:id,name', 'mainImage', 'images'])->findOrFail($id);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->transformAdminProduct($product),
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -122,16 +132,19 @@ class ProductController extends Controller
         ]);
     }
 
-    public function destroy($id): JsonResponse
+    public function destroy(Request $request, $id): JsonResponse
     {
         $product = Product::findOrFail($id);
-
-        $this->deleteProductImages($product);
+        
+        // Grâce au SoftDeletes ajouté dans le modèle Product, la méthode delete()
+        // ne supprime plus la ligne physiquement mais renseigne "deleted_at".
+        // Ainsi le produit disparaît du BO mais reste dans la DB pour l'historique des commandes.
+        
         $product->delete();
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Produit supprime avec succes',
+            'message' => 'Produit supprimé avec succès (Soft Delete)',
         ]);
     }
 
