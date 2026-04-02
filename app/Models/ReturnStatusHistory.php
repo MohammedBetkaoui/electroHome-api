@@ -25,7 +25,7 @@ class ReturnStatusHistory extends Model
             'created_at' => 'datetime',
         ];
     }
-
+ 
     public function returnRequest(): BelongsTo
     {
         return $this->belongsTo(ProductReturn::class, 'return_id');
