@@ -36,6 +36,8 @@ class UserResource extends JsonResource
             ),
             'is_admin'      => $this->isAdmin(),
             'is_verified'   => (bool) $this->is_verified,
+            'client_status' => $this->client_status ?: 'active',
+            'admin_notes'   => $this->admin_notes,
             'created_at'    => $this->created_at?->toIso8601String(),
         ];
     }

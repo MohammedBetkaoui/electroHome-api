@@ -102,6 +102,22 @@ Route::prefix('admin')
             ->name('update-notes');
     });
 
+    // Clients admin
+    Route::prefix('clients')->name('clients.')->group(function () {
+        Route::get('/stats', [\App\Http\Controllers\Admin\ClientController::class, 'stats'])
+            ->name('stats');
+        Route::get('/export', [\App\Http\Controllers\Admin\ClientController::class, 'export'])
+            ->name('export');
+        Route::get('/', [\App\Http\Controllers\Admin\ClientController::class, 'index'])
+            ->name('index');
+        Route::get('/{client}', [\App\Http\Controllers\Admin\ClientController::class, 'show'])
+            ->whereNumber('client')
+            ->name('show');
+        Route::patch('/{client}/status', [\App\Http\Controllers\Admin\ClientController::class, 'updateStatus'])
+            ->whereNumber('client')
+            ->name('update-status');
+    });
+
     // Retours admin
     Route::prefix('returns')->name('returns.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Admin\ReturnController::class, 'index'])->name('index');

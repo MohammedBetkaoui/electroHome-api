@@ -34,6 +34,8 @@ class User extends Authenticatable
         'password_hash',
         'role_id',
         'is_verified',
+        'client_status',
+        'admin_notes',
     ];
 
     /**
@@ -60,6 +62,7 @@ class User extends Authenticatable
     {
         return [
             'is_verified'  => 'boolean',
+            'client_status' => 'string',
             'created_at'   => 'datetime',
             'updated_at'   => 'datetime',
         ];
@@ -111,5 +114,29 @@ class User extends Authenticatable
     public function passwordResetTokens(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(PasswordResetToken::class, 'user_id');
+    }
+
+    /**
+     * Commandes du client.
+     */
+    public function orders(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Order::class, 'user_id');
+    }
+
+    /**
+     * Adresses de livraison enregistrees.
+     */
+    public function shippingAddresses(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ShippingAddress::class, 'user_id');
+    }
+
+    /**
+     * Derniere adresse de livraison connue.
+     */
+    public function latestShippingAddress(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ShippingAddress::class, 'user_id')->latestOfMany('created_at');
     }
 }
