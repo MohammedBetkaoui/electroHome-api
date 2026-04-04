@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Order\StoreOrderRequest;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
+use App\Services\AdminNotificationService;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,8 @@ use Illuminate\Support\Facades\DB;
 class OrderController extends Controller
 {
     public function __construct(
-        private readonly OrderService $orderService
+        private readonly OrderService $orderService,
+        private readonly AdminNotificationService $adminNotificationService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -123,6 +125,7 @@ class OrderController extends Controller
 
         try {
             $order = $this->orderService->createOrder($request, $request->user());
+            $this->adminNotificationService->notifyNewOrder($order);
 
             return response()->json([
                 'status' => 'success',

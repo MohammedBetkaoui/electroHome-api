@@ -125,6 +125,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Retours produits du client.
+     */
+    public function returns(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ProductReturn::class, 'user_id');
+    }
+
+    /**
      * Adresses de livraison enregistrees.
      */
     public function shippingAddresses(): \Illuminate\Database\Eloquent\Relations\HasMany

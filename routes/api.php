@@ -70,6 +70,20 @@ Route::prefix('admin')
     Route::get('/references', [\App\Http\Controllers\Admin\ReferenceController::class, 'index'])
         ->name('references.index');
 
+    // Notifications admin (temps reel via polling)
+    Route::get('/notifications', [\App\Http\Controllers\Admin\NotificationController::class, 'index'])
+        ->name('notifications.index');
+    Route::patch('/notifications/read-all', [\App\Http\Controllers\Admin\NotificationController::class, 'markAllRead'])
+        ->name('notifications.read-all');
+    Route::patch('/notifications/{notification}/read', [\App\Http\Controllers\Admin\NotificationController::class, 'markRead'])
+        ->whereNumber('notification')
+        ->name('notifications.read');
+    Route::delete('/notifications', [\App\Http\Controllers\Admin\NotificationController::class, 'destroyAll'])
+        ->name('notifications.destroy-all');
+    Route::delete('/notifications/{notification}', [\App\Http\Controllers\Admin\NotificationController::class, 'destroy'])
+        ->whereNumber('notification')
+        ->name('notifications.destroy');
+
     // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
 

@@ -8,6 +8,7 @@ use App\Models\PasswordResetToken;
 use App\Models\User;
 use App\Services\Auth\Contracts\AuthServiceInterface;
 use App\Services\Auth\Contracts\TokenServiceInterface;
+use App\Services\AdminNotificationService;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -32,7 +33,8 @@ class AuthService implements AuthServiceInterface
     private const PASSWORD_RESET_EXPIRY_MINUTES = 60;
 
     public function __construct(
-        private readonly TokenServiceInterface $tokenService
+        private readonly TokenServiceInterface $tokenService,
+        private readonly AdminNotificationService $adminNotificationService
     ) {}
 
     // ──────────────────────────────────────────────────────────────
@@ -54,6 +56,7 @@ class AuthService implements AuthServiceInterface
         ]);
 
         Log::info('Nouvel utilisateur inscrit', ['user_id' => $user->id, 'email' => $user->email]);
+        $this->adminNotificationService->notifyNewClient($user);
 
         $token = $this->tokenService->createToken($user, 'register');
 

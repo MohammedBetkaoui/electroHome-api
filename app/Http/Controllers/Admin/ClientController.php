@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\ProductReturn;
+use App\Models\ReturnItem;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -43,11 +45,18 @@ class ClientController extends Controller
 
         $perPage = (int) ($validated['per_page'] ?? 10);
         $clients = $query->paginate($perPage);
+        $clientCollection = $clients->getCollection();
+        $returnedProductsByClient = $this->returnedProductsByClientIds(
+            $clientCollection->pluck('id')->map(fn ($id) => (int) $id)->all()
+        );
 
         return response()->json([
             'status' => 'success',
-            'data' => $clients->getCollection()
-                ->map(fn (User $client) => $this->formatClient($client))
+            'data' => $clientCollection
+                ->map(fn (User $client) => $this->formatClient(
+                    $client,
+                    $returnedProductsByClient[(int) $client->id] ?? []
+                ))
                 ->values(),
             'meta' => [
                 'total' => $clients->total(),
@@ -69,11 +78,19 @@ class ClientController extends Controller
         }
 
         $orders = $this->clientOrders($clientModel->id);
+        $returns = $this->clientReturns($clientModel->id);
         $favoriteCategory = $this->favoriteCategory($clientModel->id);
+        $returnedProducts = $this->returnedProductsByClientIds([(int) $clientModel->id]);
 
         return response()->json([
             'status' => 'success',
-            'data' => $this->formatClientDetail($clientModel, $orders, $favoriteCategory),
+            'data' => $this->formatClientDetail(
+                $clientModel,
+                $orders,
+                $favoriteCategory,
+                $returns,
+                $returnedProducts[(int) $clientModel->id] ?? []
+            ),
         ]);
     }
 
@@ -135,12 +152,20 @@ class ClientController extends Controller
             ->firstOrFail();
 
         $orders = $this->clientOrders($clientModel->id);
+        $returns = $this->clientReturns($clientModel->id);
         $favoriteCategory = $this->favoriteCategory($clientModel->id);
+        $returnedProducts = $this->returnedProductsByClientIds([(int) $clientModel->id]);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Statut client mis a jour.',
-            'data' => $this->formatClientDetail($clientModel, $orders, $favoriteCategory),
+            'data' => $this->formatClientDetail(
+                $clientModel,
+                $orders,
+                $favoriteCategory,
+                $returns,
+                $returnedProducts[(int) $clientModel->id] ?? []
+            ),
         ]);
     }
 
@@ -232,6 +257,7 @@ class ClientController extends Controller
                 },
             ])
             ->withCount('orders as total_orders')
+                ->withCount('returns as total_returns')
             ->withSum('orders as total_spent', 'total_ttc')
             ->withAvg('orders as average_order', 'total_ttc')
             ->withMax('orders as last_order_at', 'created_at');
@@ -245,6 +271,54 @@ class ClientController extends Controller
             ->orderByDesc('created_at')
             ->limit(15)
             ->get();
+    }
+
+    private function clientReturns(int $userId): Collection
+    {
+        return ProductReturn::query()
+            ->where('user_id', $userId)
+            ->with('items:id,return_id,product_name,quantity')
+            ->orderByDesc('created_at')
+            ->limit(15)
+            ->get();
+    }
+
+    private function returnedProductsByClientIds(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('returns')
+            ->join('return_items', 'return_items.return_id', '=', 'returns.id')
+            ->whereIn('returns.user_id', $userIds)
+            ->orderByDesc('returns.created_at')
+            ->get(['returns.user_id', 'return_items.product_name']);
+
+        $map = [];
+
+        foreach ($rows as $row) {
+            $userId = (int) $row->user_id;
+            $productName = trim((string) ($row->product_name ?? ''));
+
+            if ($productName === '') {
+                continue;
+            }
+
+            if (! array_key_exists($userId, $map)) {
+                $map[$userId] = [];
+            }
+
+            if (count($map[$userId]) >= 3) {
+                continue;
+            }
+
+            if (! in_array($productName, $map[$userId], true)) {
+                $map[$userId][] = $productName;
+            }
+        }
+
+        return $map;
     }
 
     private function favoriteCategory(int $userId): ?string
@@ -343,7 +417,7 @@ class ClientController extends Controller
         return null;
     }
 
-    private function formatClient(User $client): array
+    private function formatClient(User $client, array $returnedProducts = []): array
     {
         $status = $client->client_status ?: 'active';
         $address = $client->latestShippingAddress;
@@ -361,14 +435,22 @@ class ClientController extends Controller
             'createdAt' => $client->created_at?->toIso8601String(),
             'lastOrderAt' => $client->last_order_at ? date(DATE_ATOM, strtotime((string) $client->last_order_at)) : null,
             'totalOrders' => (int) ($client->total_orders ?? 0),
+            'totalReturns' => (int) ($client->total_returns ?? 0),
+            'returnedProducts' => array_values($returnedProducts),
             'totalSpent' => (float) ($client->total_spent ?? 0),
             'averageOrder' => (float) ($client->average_order ?? 0),
         ];
     }
 
-    private function formatClientDetail(User $client, Collection $orders, ?string $favoriteCategory): array
+    private function formatClientDetail(
+        User $client,
+        Collection $orders,
+        ?string $favoriteCategory,
+        Collection $returns,
+        array $returnedProducts = []
+    ): array
     {
-        $base = $this->formatClient($client);
+        $base = $this->formatClient($client, $returnedProducts);
 
         $base['favoriteCategory'] = $favoriteCategory ?? 'Aucune';
         $base['notes'] = $client->admin_notes;
@@ -380,6 +462,20 @@ class ClientController extends Controller
                 'status' => $this->orderStatusLabel($order->status),
                 'statusColor' => $this->orderStatusColor($order->status),
                 'items' => (int) $order->items->sum('quantity'),
+            ])
+            ->values();
+        $base['returns'] = $returns
+            ->map(fn (ProductReturn $return) => [
+                'id' => $return->return_number,
+                'date' => $return->created_at?->toIso8601String(),
+                'status' => $this->returnStatusLabel($return->status),
+                'statusColor' => $this->returnStatusColor($return->status),
+                'items' => (int) $return->items->sum('quantity'),
+                'products' => $return->items
+                    ->map(fn (ReturnItem $item) => $item->product_name)
+                    ->filter(fn (?string $name) => ! empty($name))
+                    ->unique()
+                    ->values(),
             ])
             ->values();
 
@@ -415,6 +511,34 @@ class ClientController extends Controller
             'delivered' => '#10B981',
             'cancelled' => '#EF4444',
             'returned' => '#6B7280',
+            default => '#9CA3AF',
+        };
+    }
+
+    private function returnStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'pending' => 'En attente',
+            'approved' => 'Approuve',
+            'pickup' => 'En collecte',
+            'received' => 'Recu',
+            'inspecting' => 'En inspection',
+            'refunded' => 'Rembourse',
+            'rejected' => 'Rejete',
+            default => ucfirst($status),
+        };
+    }
+
+    private function returnStatusColor(string $status): string
+    {
+        return match ($status) {
+            'pending' => '#F59E0B',
+            'approved' => '#3B82F6',
+            'pickup' => '#8B5CF6',
+            'received' => '#06B6D4',
+            'inspecting' => '#F97316',
+            'refunded' => '#10B981',
+            'rejected' => '#EF4444',
             default => '#9CA3AF',
         };
     }
