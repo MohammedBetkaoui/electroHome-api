@@ -11,6 +11,7 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $limit = max(0, min((int) $request->query('limit', 0), 24));
+        $categorySlug = trim((string) $request->query('category', ''));
         $ids = collect(explode(',', (string) $request->query('ids', '')))
             ->map(fn (string $id) => trim($id))
             ->filter(fn (string $id) => $id !== '' && ctype_digit($id))
@@ -24,6 +25,20 @@ class ProductController extends Controller
 
         if ($ids->isNotEmpty()) {
             $query->whereIn('id', $ids->all());
+        }
+
+        if ($categorySlug !== '') {
+            $query->whereHas('category', function ($query) use ($categorySlug) {
+                $query->where('slug', $categorySlug)
+                    ->where(function ($query) {
+                        $query->whereNull('is_active')
+                            ->orWhere('is_active', 1);
+                    })
+                    ->where(function ($query) {
+                        $query->whereNull('is_enabled')
+                            ->orWhere('is_enabled', 1);
+                    });
+            });
         }
 
         if ($limit > 0) {
