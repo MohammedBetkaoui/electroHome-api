@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Services\AdminNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -13,6 +14,10 @@ use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
+    public function __construct(
+        private readonly AdminNotificationService $adminNotificationService
+    ) {}
+
     public function index(): JsonResponse
     {
         $products = Product::with(['brand:id,name', 'category:id,name', 'mainImage', 'images'])
@@ -73,6 +78,8 @@ class ProductController extends Controller
 
         $this->storeProductImages($product, $this->extractImageFiles($request));
 
+        $this->adminNotificationService->notifyInventoryAlert($product);
+
         return response()->json([
             'status' => 'success',
             'message' => 'Produit ajoute avec succes',
@@ -124,6 +131,8 @@ class ProductController extends Controller
             $this->deleteProductImages($product);
             $this->storeProductImages($product, $uploadedImages);
         }
+
+        $this->adminNotificationService->notifyInventoryAlert($product);
 
         return response()->json([
             'status' => 'success',

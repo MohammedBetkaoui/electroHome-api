@@ -126,6 +126,7 @@ class OrderController extends Controller
         try {
             $order = $this->orderService->createOrder($request, $request->user());
             $this->adminNotificationService->notifyNewOrder($order);
+            $this->adminNotificationService->notifyInventoryAlertsForOrder($order);
 
             return response()->json([
                 'status' => 'success',
