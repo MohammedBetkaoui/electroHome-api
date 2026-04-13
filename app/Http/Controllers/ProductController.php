@@ -10,8 +10,21 @@ class ProductController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $limit = max(0, min((int) $request->query('limit', 0), 24));
+        $limit = max(0, min((int) $request->query('limit', 0), 120));
         $categorySlug = trim((string) $request->query('category', ''));
+        $queryText = trim((string) $request->query('q', ''));
+        $brandFilters = collect(explode(',', (string) $request->query('brand', '')))
+            ->map(fn (string $brand) => trim($brand))
+            ->filter(fn (string $brand) => $brand !== '')
+            ->unique()
+            ->values();
+        $minPrice = $request->query('min_price');
+        $maxPrice = $request->query('max_price');
+        $minPrice = is_numeric($minPrice) ? (float) $minPrice : null;
+        $maxPrice = is_numeric($maxPrice) ? (float) $maxPrice : null;
+        $inStockOnly = filter_var($request->query('in_stock', null), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $hasDiscountOnly = filter_var($request->query('has_discount', null), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $sort = trim((string) $request->query('sort', $queryText !== '' ? 'relevance' : 'newest'));
         $ids = collect(explode(',', (string) $request->query('ids', '')))
             ->map(fn (string $id) => trim($id))
             ->filter(fn (string $id) => $id !== '' && ctype_digit($id))
@@ -19,9 +32,7 @@ class ProductController extends Controller
             ->unique()
             ->values();
 
-        $query = $this->catalogQuery()
-            ->orderByDesc('created_at')
-            ->orderByDesc('id');
+        $query = $this->catalogQuery();
 
         if ($ids->isNotEmpty()) {
             $query->whereIn('id', $ids->all());
@@ -39,6 +50,92 @@ class ProductController extends Controller
                             ->orWhere('is_enabled', 1);
                     });
             });
+        }
+
+        if ($queryText !== '') {
+            $queryTextLike = '%' . $this->escapeLike($queryText) . '%';
+
+            $query->where(function ($query) use ($queryTextLike) {
+                $query->where('name', 'like', $queryTextLike)
+                    ->orWhere('sku', 'like', $queryTextLike)
+                    ->orWhere('specs', 'like', $queryTextLike)
+                    ->orWhere('description', 'like', $queryTextLike)
+                    ->orWhereHas('brand', function ($query) use ($queryTextLike) {
+                        $query->where('name', 'like', $queryTextLike);
+                    })
+                    ->orWhereHas('category', function ($query) use ($queryTextLike) {
+                        $query->where('name', 'like', $queryTextLike)
+                            ->orWhere('slug', 'like', $queryTextLike);
+                    });
+            });
+        }
+
+        if ($brandFilters->isNotEmpty()) {
+            $query->whereHas('brand', function ($query) use ($brandFilters) {
+                $query->whereIn('name', $brandFilters->all());
+            });
+        }
+
+        if ($minPrice !== null) {
+            $query->where('price', '>=', $minPrice);
+        }
+
+        if ($maxPrice !== null) {
+            $query->where('price', '<=', $maxPrice);
+        }
+
+        if ($inStockOnly === true) {
+            $query->where('stock', '>', 0);
+        }
+
+        if ($hasDiscountOnly === true) {
+            $query->whereNotNull('old_price')
+                ->whereColumn('old_price', '>', 'price');
+        }
+
+        switch ($sort) {
+            case 'price_asc':
+                $query->orderBy('price')->orderByDesc('id');
+                break;
+
+            case 'price_desc':
+                $query->orderByDesc('price')->orderByDesc('id');
+                break;
+
+            case 'name_asc':
+                $query->orderBy('name')->orderByDesc('id');
+                break;
+
+            case 'discount_desc':
+                $query->orderByRaw('(CASE WHEN old_price IS NOT NULL AND old_price > 0 THEN (old_price - price) / old_price ELSE 0 END) DESC')
+                    ->orderByDesc('created_at')
+                    ->orderByDesc('id');
+                break;
+
+            case 'relevance':
+                if ($queryText !== '') {
+                    $queryPrefix = $this->escapeLike($queryText) . '%';
+                    $queryContains = '%' . $this->escapeLike($queryText) . '%';
+
+                    $query->orderByRaw(
+                        'CASE
+                            WHEN products.name LIKE ? THEN 0
+                            WHEN products.name LIKE ? THEN 1
+                            WHEN products.sku LIKE ? THEN 2
+                            WHEN products.specs LIKE ? THEN 3
+                            ELSE 4
+                        END',
+                        [$queryPrefix, $queryContains, $queryContains, $queryContains]
+                    );
+                }
+
+                $query->orderByDesc('created_at')->orderByDesc('id');
+                break;
+
+            case 'newest':
+            default:
+                $query->orderByDesc('created_at')->orderByDesc('id');
+                break;
         }
 
         if ($limit > 0) {
@@ -113,5 +210,10 @@ class ProductController extends Controller
             'description' => $product->description,
             'createdAt' => $product->created_at?->format('Y-m-d'),
         ];
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 }

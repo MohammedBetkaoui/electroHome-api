@@ -89,6 +89,16 @@ Route::prefix('admin')
     // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
 
+    // Inventaire
+    Route::prefix('inventory')->name('inventory.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\InventoryController::class, 'index'])
+            ->name('index');
+        Route::get('/stats', [\App\Http\Controllers\Admin\InventoryController::class, 'stats'])
+            ->name('stats');
+        Route::get('/export', [\App\Http\Controllers\Admin\InventoryController::class, 'export'])
+            ->name('export');
+    });
+
     // Catégories
     Route::patch('categories/{category}/toggle', [\App\Http\Controllers\Admin\CategoryController::class, 'toggleStatus'])
         ->name('categories.toggle');
