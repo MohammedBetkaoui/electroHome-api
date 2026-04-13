@@ -21,6 +21,17 @@ class AdminNotificationService
     ];
 
     private const INVENTORY_ALERT_DEDUP_HOURS = 6;
+    private const INVENTORY_RECOVERY_DEDUP_HOURS = 6;
+
+    private const INVENTORY_ALERT_STATUSES = [
+        'low_stock',
+        'out_of_stock',
+    ];
+
+    private const INVENTORY_HEALTHY_STATUSES = [
+        'in_stock',
+        'overstocked',
+    ];
 
     public function notifyNewOrder(Order $order): AdminNotification
     {
@@ -88,34 +99,78 @@ class AdminNotificationService
         $minStock = $this->calculateMinStock($stock);
         $inventoryStatus = $this->resolveInventoryStatus($stock, $available, $minStock);
 
-        if (! in_array($inventoryStatus, ['low_stock', 'out_of_stock'], true)) {
-            return null;
-        }
-
-        if ($this->hasRecentInventoryAlert((int) $product->id, $inventoryStatus)) {
-            return null;
-        }
-
         $sku = trim((string) ($product->sku ?? ''));
         $skuPart = $sku !== '' ? " (SKU: {$sku})" : '';
 
-        $title = $inventoryStatus === 'out_of_stock'
-            ? 'Rupture de stock - ' . $product->name
-            : 'Alerte stock bas - ' . $product->name;
+        if (in_array($inventoryStatus, self::INVENTORY_ALERT_STATUSES, true)) {
+            if ($this->hasRecentInventoryAlert((int) $product->id, $inventoryStatus)) {
+                return null;
+            }
 
-        $message = $inventoryStatus === 'out_of_stock'
-            ? $product->name . $skuPart . ' est en rupture. Disponible: ' . $available . '. Seuil: ' . $minStock . '.'
-            : $product->name . $skuPart . ' est en stock bas. Disponible: ' . $available . ', seuil recommande: ' . $minStock . '.';
+            $title = $inventoryStatus === 'out_of_stock'
+                ? 'Rupture de stock - ' . $product->name
+                : 'Alerte stock bas - ' . $product->name;
+
+            $message = $inventoryStatus === 'out_of_stock'
+                ? $product->name . $skuPart . ' est en rupture. Disponible: ' . $available . '. Seuil: ' . $minStock . '.'
+                : $product->name . $skuPart . ' est en stock bas. Disponible: ' . $available . ', seuil recommande: ' . $minStock . '.';
+
+            return $this->createAndBroadcast([
+                'type' => 'inventory',
+                'title' => $title,
+                'message' => $message,
+                'payload' => [
+                    'event' => 'alert',
+                    'product_id' => (int) $product->id,
+                    'product_name' => $product->name,
+                    'sku' => $sku,
+                    'inventory_status' => $inventoryStatus,
+                    'stock' => $stock,
+                    'reserved' => $reservedQty,
+                    'available' => $available,
+                    'min_stock' => $minStock,
+                    'source' => $source,
+                ],
+            ]);
+        }
+
+        if (! in_array($inventoryStatus, self::INVENTORY_HEALTHY_STATUSES, true)) {
+            return null;
+        }
+
+        $lastInventoryNotification = $this->latestInventoryNotification((int) $product->id);
+
+        if (! $lastInventoryNotification) {
+            return null;
+        }
+
+        $lastEvent = (string) data_get($lastInventoryNotification->payload, 'event', 'alert');
+        $lastStatus = (string) data_get($lastInventoryNotification->payload, 'inventory_status', '');
+
+        if ($lastEvent !== 'alert' || ! in_array($lastStatus, self::INVENTORY_ALERT_STATUSES, true)) {
+            return null;
+        }
+
+        if ($this->hasRecentInventoryRecovery((int) $product->id, $inventoryStatus)) {
+            return null;
+        }
+
+        $title = 'Reapprovisionnement confirme - ' . $product->name;
+        $message = $product->name . $skuPart
+            . ' repasse en stock sain. Disponible: ' . $available
+            . ', seuil recommande: ' . $minStock . '.';
 
         return $this->createAndBroadcast([
             'type' => 'inventory',
             'title' => $title,
             'message' => $message,
             'payload' => [
+                'event' => 'recovered',
                 'product_id' => (int) $product->id,
                 'product_name' => $product->name,
                 'sku' => $sku,
                 'inventory_status' => $inventoryStatus,
+                'previous_inventory_status' => $lastStatus,
                 'stock' => $stock,
                 'reserved' => $reservedQty,
                 'available' => $available,
@@ -185,5 +240,25 @@ class AdminNotificationService
             ->where('payload->inventory_status', $inventoryStatus)
             ->where('created_at', '>=', now()->subHours(self::INVENTORY_ALERT_DEDUP_HOURS))
             ->exists();
+    }
+
+    private function hasRecentInventoryRecovery(int $productId, string $inventoryStatus): bool
+    {
+        return AdminNotification::query()
+            ->where('type', 'inventory')
+            ->where('payload->event', 'recovered')
+            ->where('payload->product_id', $productId)
+            ->where('payload->inventory_status', $inventoryStatus)
+            ->where('created_at', '>=', now()->subHours(self::INVENTORY_RECOVERY_DEDUP_HOURS))
+            ->exists();
+    }
+
+    private function latestInventoryNotification(int $productId): ?AdminNotification
+    {
+        return AdminNotification::query()
+            ->where('type', 'inventory')
+            ->where('payload->product_id', $productId)
+            ->latest('created_at')
+            ->first();
     }
 }

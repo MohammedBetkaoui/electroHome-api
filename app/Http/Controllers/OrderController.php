@@ -187,6 +187,8 @@ class OrderController extends Controller
             ]);
         });
 
+        $this->adminNotificationService->notifyInventoryAlertsForOrder($order);
+
         return response()->json([
             'status' => 'success',
             'message' => 'Commande annulee.',

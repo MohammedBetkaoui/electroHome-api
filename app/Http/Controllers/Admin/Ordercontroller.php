@@ -10,6 +10,7 @@ use App\Models\ProductReturn;
 use App\Models\ReturnItem;
 use App\Models\ReturnReason;
 use App\Models\ReturnStatusHistory;
+use App\Services\AdminNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,10 @@ use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
+    public function __construct(
+        private readonly AdminNotificationService $adminNotificationService
+    ) {}
+
     /**
      * Liste paginée des commandes avec filtres et tri.
      * GET /api/admin/orders
@@ -152,6 +157,10 @@ class OrderController extends Controller
                 'admin_id'  => $request->user()->id,
             ]);
         });
+
+        if (in_array($newStatus, ['cancelled', 'returned'], true)) {
+            $this->adminNotificationService->notifyInventoryAlertsForOrder($order);
+        }
 
         $order->refresh()->load([
             'statusHistory.createdBy:id,first_name,last_name',
