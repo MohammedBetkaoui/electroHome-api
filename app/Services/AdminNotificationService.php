@@ -7,6 +7,7 @@ use App\Models\AdminNotification;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Review;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
@@ -66,6 +67,80 @@ class AdminNotificationService
             'payload' => [
                 'user_id' => (int) $user->id,
                 'email' => $user->email,
+            ],
+        ]);
+    }
+
+    public function notifyReviewPending(Review $review): ?AdminNotification
+    {
+        $review->loadMissing([
+            'user:id,first_name,last_name,email',
+            'product:id,name,slug',
+        ]);
+
+        if (AdminNotification::query()
+            ->where('type', 'review')
+            ->where('payload->event', 'pending_created')
+            ->where('payload->review_id', (int) $review->id)
+            ->where('created_at', '>=', now()->subHours(24))
+            ->exists()) {
+            return null;
+        }
+
+        return $this->createAndBroadcast([
+            'type' => 'review',
+            'title' => 'Nouvel avis en attente',
+            'message' => ($review->user?->full_name ?? 'Client')
+                . ' a laisse un avis sur '
+                . ($review->product?->name ?? 'un produit')
+                . '. Moderation requise.',
+            'payload' => [
+                'event' => 'pending_created',
+                'review_id' => (int) $review->id,
+                'product_id' => (int) $review->product_id,
+                'product_name' => $review->product?->name,
+                'product_slug' => $review->product?->slug,
+                'user_id' => (int) $review->user_id,
+                'client_name' => $review->user?->full_name,
+                'rating' => (int) $review->rating,
+                'status' => $review->status,
+            ],
+        ]);
+    }
+
+    public function notifyReviewAutoFlagged(Review $review): ?AdminNotification
+    {
+        $review->loadMissing([
+            'user:id,first_name,last_name,email',
+            'product:id,name,slug',
+        ]);
+
+        if (AdminNotification::query()
+            ->where('type', 'review')
+            ->where('payload->event', 'auto_flagged')
+            ->where('payload->review_id', (int) $review->id)
+            ->where('created_at', '>=', now()->subHours(24))
+            ->exists()) {
+            return null;
+        }
+
+        return $this->createAndBroadcast([
+            'type' => 'review',
+            'title' => 'Avis signale automatiquement',
+            'message' => 'L\'avis de ' . ($review->user?->full_name ?? 'Client')
+                . ' sur ' . ($review->product?->name ?? 'un produit')
+                . ' a ete auto-signale suite aux signalements.',
+            'payload' => [
+                'event' => 'auto_flagged',
+                'review_id' => (int) $review->id,
+                'product_id' => (int) $review->product_id,
+                'product_name' => $review->product?->name,
+                'product_slug' => $review->product?->slug,
+                'user_id' => (int) $review->user_id,
+                'client_name' => $review->user?->full_name,
+                'rating' => (int) $review->rating,
+                'reported_count' => (int) $review->reported_count,
+                'status' => $review->status,
             ],
         ]);
     }

@@ -9,6 +9,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ReturnController;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Route;
 // ── Auth publique ──────────────────────────────────────────────────────────
 Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+Route::get('/products/{product}/reviews', [ReviewController::class, 'productReviews'])->name('products.reviews');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
 Route::get('/checkout/options', [CheckoutController::class, 'options'])->name('checkout.options');
 Route::post('/checkout/preview', [CheckoutController::class, 'preview'])->name('checkout.preview');
@@ -58,6 +60,24 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/',        [ReturnController::class, 'index'])->name('index');
         Route::post('/',       [ReturnController::class, 'store'])->name('store');
         Route::get('/{return}',[ReturnController::class, 'show'])->name('show');
+    });
+
+    // Avis clients
+    Route::prefix('reviews')->name('reviews.')->group(function () {
+        Route::get('/my', [ReviewController::class, 'myReviews'])->name('my');
+        Route::post('/', [ReviewController::class, 'store'])->name('store');
+        Route::patch('/{review}', [ReviewController::class, 'update'])
+            ->whereNumber('review')
+            ->name('update');
+        Route::delete('/{review}', [ReviewController::class, 'destroy'])
+            ->whereNumber('review')
+            ->name('destroy');
+        Route::post('/{review}/helpful', [ReviewController::class, 'markHelpful'])
+            ->whereNumber('review')
+            ->name('helpful');
+        Route::post('/{review}/report', [ReviewController::class, 'report'])
+            ->whereNumber('review')
+            ->name('report');
     });
 
 });
@@ -151,6 +171,23 @@ Route::prefix('admin')
         Route::patch('/{return}/status', [\App\Http\Controllers\Admin\ReturnController::class, 'updateStatus'])
             ->name('update-status');
         Route::patch('/{return}/notes', [\App\Http\Controllers\Admin\ReturnController::class, 'updateNotes'])
+            ->name('update-notes');
+    });
+
+    // Avis admin
+    Route::prefix('reviews')->name('reviews.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\ReviewController::class, 'index'])->name('index');
+        Route::get('/stats', [\App\Http\Controllers\Admin\ReviewController::class, 'stats'])->name('stats');
+        Route::patch('/bulk-status', [\App\Http\Controllers\Admin\ReviewController::class, 'bulkUpdateStatus'])
+            ->name('bulk-update-status');
+        Route::get('/{review}', [\App\Http\Controllers\Admin\ReviewController::class, 'show'])
+            ->whereNumber('review')
+            ->name('show');
+        Route::patch('/{review}/status', [\App\Http\Controllers\Admin\ReviewController::class, 'updateStatus'])
+            ->whereNumber('review')
+            ->name('update-status');
+        Route::patch('/{review}/notes', [\App\Http\Controllers\Admin\ReviewController::class, 'updateNotes'])
+            ->whereNumber('review')
             ->name('update-notes');
     });
 

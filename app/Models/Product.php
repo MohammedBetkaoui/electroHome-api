@@ -50,4 +50,14 @@ class Product extends Model
     {
         return $this->hasOne(ProductImage::class)->where('is_main', 1);
     }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    public function approvedReviews(): HasMany
+    {
+        return $this->hasMany(Review::class)->where('status', 'approved');
+    }
 }

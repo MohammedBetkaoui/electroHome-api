@@ -177,6 +177,12 @@ class ProductController extends Controller
             'category:id,name,slug',
             'images',
         ])
+            ->withCount([
+                'approvedReviews as review_count',
+            ])
+            ->withAvg([
+                'approvedReviews as rating' => fn ($query) => $query,
+            ], 'rating')
             ->where('status', 'active')
             ->where(function ($query) {
                 $query->whereNull('is_active')
@@ -205,6 +211,8 @@ class ProductController extends Controller
             'stock' => (int) $product->stock,
             'image' => $mainImage,
             'images' => $images,
+            'rating' => round((float) ($product->rating ?? 0), 1),
+            'reviewCount' => (int) ($product->review_count ?? 0),
             'energy' => $product->energy_class,
             'specs' => $product->specs,
             'description' => $product->description,

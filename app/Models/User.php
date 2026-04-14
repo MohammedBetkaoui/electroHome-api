@@ -133,6 +133,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Avis du client.
+     */
+    public function reviews(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Review::class, 'user_id');
+    }
+
+    /**
+     * Interactions (utile/signalement) du client sur les avis.
+     */
+    public function reviewInteractions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ReviewInteraction::class, 'user_id');
+    }
+
+    /**
      * Adresses de livraison enregistrees.
      */
     public function shippingAddresses(): \Illuminate\Database\Eloquent\Relations\HasMany
