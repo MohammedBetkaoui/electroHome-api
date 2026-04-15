@@ -16,7 +16,7 @@ class CategoryController extends Controller
     public function index(): JsonResponse
     {
         $categories = Category::withCount('products')
-            ->orderBy('sort_order', 'asc')
+            ->orderBy('sort_order', 'as')
             ->get();
 
         return response()->json([
