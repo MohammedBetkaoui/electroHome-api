@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\BlogPostController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Route;
 // ── Auth publique ──────────────────────────────────────────────────────────
 Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+Route::get('/blog/posts', [BlogPostController::class, 'index'])->name('blog.index');
+Route::get('/blog/posts/{post}', [BlogPostController::class, 'show'])->name('blog.show');
 Route::get('/products/{product}/reviews', [ReviewController::class, 'productReviews'])->name('products.reviews');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
 Route::get('/checkout/options', [CheckoutController::class, 'options'])->name('checkout.options');
@@ -108,6 +111,10 @@ Route::prefix('admin')
 
     // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
+
+    // Blog admin
+    Route::apiResource('blog/posts', \App\Http\Controllers\Admin\BlogPostController::class)
+        ->parameters(['posts' => 'blogPost']);
 
     // Inventaire
     Route::prefix('inventory')->name('inventory.')->group(function () {
