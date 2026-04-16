@@ -36,7 +36,7 @@ class LoginController extends Controller
                 'status'  => 'success',
                 'message' => 'Connexion réussie.',
                 'data'    => [
-                    'user'       => new UserResource($result['user']),
+                    'useru'       => new UserResource($result['user']),
                     'token'      => $result['token'],
                     'token_type' => 'Bearer',
                 ],
