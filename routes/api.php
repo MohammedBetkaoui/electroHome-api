@@ -109,6 +109,12 @@ Route::prefix('admin')
         ->whereNumber('notification')
         ->name('notifications.destroy');
 
+    // Dashboard et analytics
+    Route::get('/dashboard', [\App\Http\Controllers\Admin\AnalyticsController::class, 'dashboard'])
+        ->name('dashboard');
+    Route::get('/analytics', [\App\Http\Controllers\Admin\AnalyticsController::class, 'index'])
+        ->name('analytics');
+
     // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);
 
