@@ -12,6 +12,7 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ReturnController;
+use App\Http\Controllers\StoreSettingController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -27,6 +28,7 @@ Route::get('/blog/posts', [BlogPostController::class, 'index'])->name('blog.inde
 Route::get('/blog/posts/{post}', [BlogPostController::class, 'show'])->name('blog.show');
 Route::get('/products/{product}/reviews', [ReviewController::class, 'productReviews'])->name('products.reviews');
 Route::get('/products/{product}', [ProductController::class, 'show'])->name('products.show');
+Route::get('/settings/store', [StoreSettingController::class, 'show'])->name('settings.store');
 Route::get('/checkout/options', [CheckoutController::class, 'options'])->name('checkout.options');
 Route::post('/checkout/preview', [CheckoutController::class, 'preview'])->name('checkout.preview');
 
@@ -40,6 +42,8 @@ Route::prefix('auth')->name('auth.')->group(function () {
     // Routes protégées
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', MeController::class)->name('me');
+        Route::put('/me', [MeController::class, 'update'])->name('me.update');
+        Route::put('/me/password', [MeController::class, 'updatePassword'])->name('me.update-password');
         Route::post('/logout', LogoutController::class)->name('logout');
     });
 });
@@ -112,8 +116,16 @@ Route::prefix('admin')
     // Dashboard et analytics
     Route::get('/dashboard', [\App\Http\Controllers\Admin\AnalyticsController::class, 'dashboard'])
         ->name('dashboard');
+    Route::get('/analytics/export/pdf', [\App\Http\Controllers\Admin\AnalyticsController::class, 'exportPdf'])
+        ->name('analytics.export-pdf');
     Route::get('/analytics', [\App\Http\Controllers\Admin\AnalyticsController::class, 'index'])
         ->name('analytics');
+
+    // Parametres boutique
+    Route::get('/settings/store', [\App\Http\Controllers\Admin\StoreSettingController::class, 'show'])
+        ->name('settings.store');
+    Route::put('/settings/store', [\App\Http\Controllers\Admin\StoreSettingController::class, 'update'])
+        ->name('settings.update');
 
     // Produits
     Route::apiResource('products', \App\Http\Controllers\Admin\ProductController::class);

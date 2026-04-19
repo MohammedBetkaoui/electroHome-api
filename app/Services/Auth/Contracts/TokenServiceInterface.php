@@ -41,4 +41,12 @@ interface TokenServiceInterface
      * @return void
      */
     public function revokeAllTokens(User $user): void;
+
+    /**
+     * Révoque tous les tokens sauf celui utilisé pour la requête courante.
+     *
+     * @param  User $user
+     * @return void
+     */
+    public function revokeOtherTokens(User $user): void;
 }

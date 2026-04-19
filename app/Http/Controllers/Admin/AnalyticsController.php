@@ -10,15 +10,15 @@ use App\Models\Product;
 use App\Models\ProductReturn;
 use App\Models\Review;
 use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Symfony\Component\HttpFoundation\Response;
 
 class AnalyticsController extends Controller
 {
-    private const PERIOD_OPTIONS = [7, 30, 90, 180, 365];
-
     private const OPEN_RETURN_STATUSES = [
         'pending',
         'approved',
@@ -29,94 +29,136 @@ class AnalyticsController extends Controller
 
     public function dashboard(): JsonResponse
     {
-        [$start, $end, $previousStart, $previousEnd] = $this->buildComparisonPeriods(30);
-
-        $currentOrders = $this->fetchOrdersBetween($start, $end);
-        $previousOrders = $this->fetchOrdersBetween($previousStart, $previousEnd);
-
         return response()->json([
             'status' => 'success',
-            'data' => [
-                'kpis' => [
-                    'revenue' => $this->metricPayload(
-                        $this->revenueFromOrders($currentOrders),
-                        $this->revenueFromOrders($previousOrders)
-                    ),
-                    'orders' => $this->metricPayload(
-                        $currentOrders->count(),
-                        $previousOrders->count()
-                    ),
-                    'activeCustomers' => $this->metricPayload(
-                        $this->activeCustomersFromOrders($currentOrders),
-                        $this->activeCustomersFromOrders($previousOrders)
-                    ),
-                    'openReturns' => $this->metricPayload(
-                        $this->openReturnsCountBetween($start, $end),
-                        $this->openReturnsCountBetween($previousStart, $previousEnd)
-                    ),
-                ],
-                'revenueTrend' => $this->buildMonthlyRevenueTrend(7),
-                'categoryShare' => $this->buildCategoryShare($start, $end, 6),
-                'topProducts' => $this->buildTopProducts($start, $end, $previousStart, $previousEnd, 5),
-                'recentOrders' => $this->buildRecentOrders(6),
-                'weeklyOrders' => $this->buildRecentOrderCounts(7),
-                'highlights' => $this->buildHighlights(),
-            ],
+            'data' => $this->buildDashboardPayload(),
         ]);
     }
 
     public function index(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'period' => 'nullable|integer|in:7,30,90,180,365',
-        ]);
+        $periodDays = $this->validatedPeriodDays($request);
 
-        $periodDays = (int) ($validated['period'] ?? 30);
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->buildAnalyticsPayload($periodDays),
+        ]);
+    }
+
+    public function exportPdf(Request $request): Response
+    {
+        $periodDays = $this->validatedPeriodDays($request);
+        $analytics = $this->buildAnalyticsPayload($periodDays);
+        $dashboard = $this->buildDashboardPayload();
+
+        $pdf = Pdf::loadView('pdf.analytics', [
+            'primaryColor' => '#1a2744',
+            'accentColor' => '#ff6b35',
+            'secondaryColor' => '#f3f4f6',
+            'logoBase64' => $this->getLogoAsBase64(),
+            'generatedAt' => now()->format('d/m/Y H:i'),
+            'periodLabel' => $this->periodLabel($periodDays),
+            'analytics' => $analytics,
+            'dashboard' => $dashboard,
+        ])
+            ->setPaper('a4', 'portrait')
+            ->setOptions([
+                'defaultFont' => 'DejaVu Sans',
+                'isHtml5ParserEnabled' => true,
+                'isRemoteEnabled' => true,
+            ]);
+
+        return $pdf->download('analytics-' . now()->format('Y-m-d') . '-' . $periodDays . 'j.pdf');
+    }
+
+    private function buildDashboardPayload(): array
+    {
+        [$start, $end, $previousStart, $previousEnd] = $this->buildComparisonPeriods(30);
+
+        $currentOrders = $this->fetchOrdersBetween($start, $end);
+        $previousOrders = $this->fetchOrdersBetween($previousStart, $previousEnd);
+
+        return [
+            'kpis' => [
+                'revenue' => $this->metricPayload(
+                    $this->revenueFromOrders($currentOrders),
+                    $this->revenueFromOrders($previousOrders)
+                ),
+                'orders' => $this->metricPayload(
+                    $currentOrders->count(),
+                    $previousOrders->count()
+                ),
+                'activeCustomers' => $this->metricPayload(
+                    $this->activeCustomersFromOrders($currentOrders),
+                    $this->activeCustomersFromOrders($previousOrders)
+                ),
+                'openReturns' => $this->metricPayload(
+                    $this->openReturnsCountBetween($start, $end),
+                    $this->openReturnsCountBetween($previousStart, $previousEnd)
+                ),
+            ],
+            'revenueTrend' => $this->buildMonthlyRevenueTrend(7),
+            'categoryShare' => $this->buildCategoryShare($start, $end, 6),
+            'topProducts' => $this->buildTopProducts($start, $end, $previousStart, $previousEnd, 5),
+            'recentOrders' => $this->buildRecentOrders(6),
+            'weeklyOrders' => $this->buildRecentOrderCounts(7),
+            'highlights' => $this->buildHighlights(),
+        ];
+    }
+
+    private function buildAnalyticsPayload(int $periodDays): array
+    {
         [$start, $end, $previousStart, $previousEnd] = $this->buildComparisonPeriods($periodDays);
 
         $currentOrders = $this->fetchOrdersBetween($start, $end);
         $previousOrders = $this->fetchOrdersBetween($previousStart, $previousEnd);
 
-        return response()->json([
-            'status' => 'success',
-            'data' => [
-                'periodDays' => $periodDays,
-                'kpis' => [
-                    'revenue' => $this->metricPayload(
-                        $this->revenueFromOrders($currentOrders),
-                        $this->revenueFromOrders($previousOrders)
-                    ),
-                    'orders' => $this->metricPayload(
-                        $currentOrders->count(),
-                        $previousOrders->count()
-                    ),
-                    'itemsSold' => $this->metricPayload(
-                        $this->itemsSoldBetween($start, $end),
-                        $this->itemsSoldBetween($previousStart, $previousEnd)
-                    ),
-                    'activeCustomers' => $this->metricPayload(
-                        $this->activeCustomersFromOrders($currentOrders),
-                        $this->activeCustomersFromOrders($previousOrders)
-                    ),
-                    'averageOrderValue' => $this->metricPayload(
-                        $this->averageOrderValue($currentOrders),
-                        $this->averageOrderValue($previousOrders)
-                    ),
-                    'newClients' => $this->metricPayload(
-                        $this->newClientsCountBetween($start, $end),
-                        $this->newClientsCountBetween($previousStart, $previousEnd)
-                    ),
-                ],
-                'monthlyTrend' => $this->buildMonthlyRevenueTrend(12),
-                'funnel' => $this->buildOrderFunnel($currentOrders),
-                'periodRevenueTrend' => $this->buildPeriodRevenueTrend($currentOrders, $start, $end),
-                'categoryRevenue' => $this->buildCategoryRevenue($start, $end, 6),
-                'paymentMethods' => $this->buildPaymentMethodBreakdown($currentOrders),
-                'newCustomersTrend' => $this->buildNewCustomersTrend($start, $end),
-                'topProducts' => $this->buildTopProducts($start, $end, $previousStart, $previousEnd, 5),
-                'topCities' => $this->buildTopCities($currentOrders),
+        return [
+            'periodDays' => $periodDays,
+            'kpis' => [
+                'revenue' => $this->metricPayload(
+                    $this->revenueFromOrders($currentOrders),
+                    $this->revenueFromOrders($previousOrders)
+                ),
+                'orders' => $this->metricPayload(
+                    $currentOrders->count(),
+                    $previousOrders->count()
+                ),
+                'itemsSold' => $this->metricPayload(
+                    $this->itemsSoldBetween($start, $end),
+                    $this->itemsSoldBetween($previousStart, $previousEnd)
+                ),
+                'activeCustomers' => $this->metricPayload(
+                    $this->activeCustomersFromOrders($currentOrders),
+                    $this->activeCustomersFromOrders($previousOrders)
+                ),
+                'averageOrderValue' => $this->metricPayload(
+                    $this->averageOrderValue($currentOrders),
+                    $this->averageOrderValue($previousOrders)
+                ),
+                'newClients' => $this->metricPayload(
+                    $this->newClientsCountBetween($start, $end),
+                    $this->newClientsCountBetween($previousStart, $previousEnd)
+                ),
             ],
+            'monthlyTrend' => $this->buildMonthlyRevenueTrend(12),
+            'funnel' => $this->buildOrderFunnel($currentOrders),
+            'periodRevenueTrend' => $this->buildPeriodRevenueTrend($currentOrders, $start, $end),
+            'categoryRevenue' => $this->buildCategoryRevenue($start, $end, 6),
+            'paymentMethods' => $this->buildPaymentMethodBreakdown($currentOrders),
+            'newCustomersTrend' => $this->buildNewCustomersTrend($start, $end),
+            'topProducts' => $this->buildTopProducts($start, $end, $previousStart, $previousEnd, 5),
+            'topCities' => $this->buildTopCities($currentOrders),
+        ];
+    }
+
+    private function validatedPeriodDays(Request $request): int
+    {
+        $validated = $request->validate([
+            'period' => 'nullable|integer|in:7,30,90,180,365',
         ]);
+
+        return (int) ($validated['period'] ?? 30);
     }
 
     private function fetchOrdersBetween(Carbon $start, Carbon $end): Collection
@@ -551,5 +593,34 @@ class AnalyticsController extends Controller
         }
 
         return $buckets;
+    }
+
+    private function periodLabel(int $periodDays): string
+    {
+        return match ($periodDays) {
+            7 => '7 jours',
+            30 => '30 jours',
+            90 => '90 jours',
+            180 => '6 mois',
+            365 => '1 an',
+            default => $periodDays . ' jours',
+        };
+    }
+
+    private function getLogoAsBase64(): ?string
+    {
+        $logoPath = storage_path('app/public/logo.png');
+
+        if (! is_file($logoPath) || ! is_readable($logoPath)) {
+            return null;
+        }
+
+        $logoBinary = file_get_contents($logoPath);
+
+        if ($logoBinary === false) {
+            return null;
+        }
+
+        return 'data:image/png;base64,' . base64_encode($logoBinary);
     }
 }

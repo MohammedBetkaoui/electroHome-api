@@ -49,4 +49,23 @@ class SanctumTokenService implements TokenServiceInterface
     {
         $user->tokens()->delete();
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function revokeOtherTokens(User $user): void
+    {
+        /** @var \Laravel\Sanctum\PersonalAccessToken|null $currentToken */
+        $currentToken = $user->currentAccessToken();
+
+        if (! $currentToken) {
+            $this->revokeAllTokens($user);
+
+            return;
+        }
+
+        $user->tokens()
+            ->where('id', '!=', $currentToken->id)
+            ->delete();
+    }
 }
