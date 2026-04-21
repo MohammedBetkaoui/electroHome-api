@@ -14,8 +14,8 @@ class ReferenceController extends Controller
      */
     public function index(): JsonResponse
     {
-        $categories = Category::select('id', 'name', 'slug')->where('is_enabled', true)->get();
-        $brands = Brand::select('id', 'name')->get();
+        $categories = Category::select('id', 'name', 'slug')->where('is_enabled', true)->orderBy('name')->get();
+        $brands = Brand::select('id', 'name')->orderBy('name')->get();
 
         return response()->json([
             'status' => 'success',

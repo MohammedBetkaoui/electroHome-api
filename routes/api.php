@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\BlogPostController;
+use App\Http\Controllers\BrandController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Route;
 
 // ── Auth publique ──────────────────────────────────────────────────────────
 Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
+Route::get('/brands', [BrandController::class, 'index'])->name('brands.index');
 Route::get('/products', [ProductController::class, 'index'])->name('products.index');
 Route::get('/blog/posts', [BlogPostController::class, 'index'])->name('blog.index');
 Route::get('/blog/posts/{post}', [BlogPostController::class, 'show'])->name('blog.show');
@@ -148,6 +150,9 @@ Route::prefix('admin')
     Route::patch('categories/{category}/toggle', [\App\Http\Controllers\Admin\CategoryController::class, 'toggleStatus'])
         ->name('categories.toggle');
     Route::apiResource('categories', \App\Http\Controllers\Admin\CategoryController::class);
+
+    // Marques
+    Route::apiResource('brands', \App\Http\Controllers\Admin\BrandController::class);
 
     // Commandes admin ──────────────────────────────────────────────────────
     Route::prefix('orders')->name('orders.')->group(function () {
