@@ -221,4 +221,10 @@ Route::prefix('admin')
             ->name('update-notes');
     });
 
+    // Wilayas (tarifs livraison par wilaya)
+    Route::apiResource('wilayas', \App\Http\Controllers\Admin\WilayaController::class);
+
+    // Tarifs de livraison par poids
+    Route::apiResource('weight-pricings', \App\Http\Controllers\Admin\WeightPricingController::class);
+
 });

@@ -56,6 +56,7 @@ class ProductController extends Controller
             'energy' => 'nullable|string|max:10',
             'specs' => 'nullable|string',
             'description' => 'nullable|string',
+            'weight_kg' => 'nullable|numeric|min:0',
             'image_file' => 'nullable|image|max:2048',
             'image_files' => 'nullable|array|max:8',
             'image_files.*' => 'image|max:2048',
@@ -74,6 +75,7 @@ class ProductController extends Controller
             'energy_class' => $validated['energy'] ?? null,
             'specs' => $validated['specs'] ?? null,
             'description' => $validated['description'] ?? null,
+            'weight_kg' => $validated['weight_kg'] ?? null,
         ]);
 
         $this->storeProductImages($product, $this->extractImageFiles($request));
@@ -103,6 +105,7 @@ class ProductController extends Controller
             'energy' => 'nullable|string|max:10',
             'specs' => 'nullable|string',
             'description' => 'nullable|string',
+            'weight_kg' => 'nullable|numeric|min:0',
             'image_file' => 'nullable|image|max:2048',
             'image_files' => 'nullable|array|max:8',
             'image_files.*' => 'image|max:2048',
@@ -123,6 +126,7 @@ class ProductController extends Controller
             'energy_class' => $validated['energy'] ?? null,
             'specs' => $validated['specs'] ?? null,
             'description' => $validated['description'] ?? null,
+            'weight_kg' => $validated['weight_kg'] ?? null,
         ]);
 
         $uploadedImages = $this->extractImageFiles($request);
@@ -239,6 +243,7 @@ class ProductController extends Controller
             'energy' => $product->energy_class,
             'specs' => $product->specs,
             'description' => $product->description,
+            'weight_kg' => $product->weight_kg ? (float) $product->weight_kg : null,
             'createdAt' => $product->created_at ? $product->created_at->format('Y-m-d') : null,
         ];
     }

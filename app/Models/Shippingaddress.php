@@ -37,6 +37,11 @@ class ShippingAddress extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function wilaya(): BelongsTo
+    {
+        return $this->belongsTo(Wilaya::class);
+    }
+
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class, 'shipping_address_id');

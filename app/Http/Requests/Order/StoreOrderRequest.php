@@ -23,7 +23,7 @@ class StoreOrderRequest extends FormRequest
             'address.postal_code' => 'nullable|string|max:10',
             'address.wilaya_id' => 'nullable|integer|exists:wilayas,id',
             'address.save' => 'nullable|boolean',
-            'delivery_method_id' => 'required|integer|exists:delivery_methods,id',
+            'delivery_method_id' => 'nullable|integer|exists:delivery_methods,id',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1|max:99',

@@ -11,6 +11,8 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\ShippingAddress;
 use App\Models\User;
+use App\Models\WeightPricing;
+use App\Models\Wilaya;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -22,13 +24,16 @@ class OrderService
         $checkout = $this->buildCheckoutSummary(
             (int) $payload['delivery_method_id'],
             $payload['items'],
-            $payload['promo_code'] ?? null
+            $payload['promo_code'] ?? null,
+            isset($payload['wilaya_id']) ? (int) $payload['wilaya_id'] : null,
+            $payload['delivery_type'] ?? 'home'
         );
 
         return [
             'items_count' => array_sum(array_map(fn ($item) => $item['quantity'], $checkout['cartItems'])),
             'subtotal' => $checkout['subtotal'],
             'delivery_cost' => $checkout['deliveryCost'],
+            'weight_surcharge' => $checkout['weightSurcharge'],
             'discount_amount' => $checkout['discountAmount'],
             'total_ttc' => $checkout['totalTtc'],
             'promo_code' => $checkout['promoCode']?->code,
@@ -40,6 +45,14 @@ class OrderService
                 'delay_min' => (int) $checkout['deliveryMethod']->delay_min,
                 'delay_max' => (int) $checkout['deliveryMethod']->delay_max,
             ],
+            'wilaya' => $checkout['wilaya'] ? [
+                'id' => $checkout['wilaya']->id,
+                'name' => $checkout['wilaya']->name,
+                'delivery_price' => $checkout['wilaya']->delivery_price,
+                'delivery_price_agency' => $checkout['wilaya']->delivery_price_agency,
+            ] : null,
+            'delivery_type' => $checkout['deliveryType'],
+            'total_weight_kg' => $checkout['totalWeightKg'],
         ];
     }
 
@@ -54,10 +67,14 @@ class OrderService
         return DB::transaction(function () use ($request, $user) {
             $shippingAddress = $this->resolveShippingAddress($request, $user);
 
+            $wilayaId = $shippingAddress->wilaya_id ?? ($request->input('address.wilaya_id') ? (int) $request->input('address.wilaya_id') : null);
+
             $checkout = $this->buildCheckoutSummary(
                 (int) $request->delivery_method_id,
                 $request->items,
-                $request->promo_code
+                $request->promo_code,
+                $wilayaId,
+                $request->input('delivery_type', 'home')
             );
 
             /** @var DeliveryMethod $deliveryMethod */
@@ -213,20 +230,48 @@ class OrderService
         );
     }
 
-    private function calculateDeliveryCost(DeliveryMethod $method, float $subtotal): float
+    private function calculateTotalWeight(array $cartItems): float
     {
-        $rule = $this->getDeliveryRule();
-        $freeThreshold = $rule ? (float) $rule->free_threshold : 70000.0;
+        return array_reduce(
+            $cartItems,
+            fn ($carry, $item) => $carry + ((float) ($item['product']->weight_kg ?? 0) * $item['quantity']),
+            0.0
+        );
+    }
 
-        if ($subtotal >= $freeThreshold && $method->name === 'standard') {
-            return 0.0;
+    private function calculateDeliveryCost(DeliveryMethod $method, float $subtotal, ?Wilaya $wilaya = null, float $totalWeightKg = 0.0, string $deliveryType = 'home'): array
+    {
+        $baseCost = 0.0;
+
+        // Prix de base selon wilaya et type de livraison (domicile ou bureau agence)
+        if ($wilaya && $wilaya->is_active) {
+            $baseCost = $deliveryType === 'agency'
+                ? $wilaya->delivery_price_agency
+                : $wilaya->delivery_price;
+        } else {
+            // Fallback: ancienne logique delivery_rules
+            $rule = $this->getDeliveryRule();
+            $freeThreshold = $rule ? (float) $rule->free_threshold : 70000.0;
+
+            if ($subtotal >= $freeThreshold && $method->name === 'standard') {
+                $baseCost = 0.0;
+            } elseif ($method->name === 'standard') {
+                $baseCost = $rule ? (float) $rule->standard_fee : 4000.0;
+            } else {
+                $baseCost = (float) $method->price;
+            }
         }
 
-        if ($method->name === 'standard') {
-            return $rule ? (float) $rule->standard_fee : 4000.0;
+        // Supplement poids depuis la table weight_pricings
+        $weightSurcharge = 0.0;
+        if ($totalWeightKg > 0) {
+            $tier = WeightPricing::forWeight($totalWeightKg);
+            if ($tier) {
+                $weightSurcharge = $tier->price;
+            }
         }
 
-        return (float) $method->price;
+        return [$baseCost + $weightSurcharge, $weightSurcharge];
     }
 
     /**
@@ -272,12 +317,14 @@ class OrderService
         return $deliveryMethod;
     }
 
-    private function buildCheckoutSummary(int $deliveryMethodId, array $items, ?string $promoCode = null): array
+    private function buildCheckoutSummary(int $deliveryMethodId, array $items, ?string $promoCode = null, ?int $wilayaId = null, string $deliveryType = 'home'): array
     {
         $deliveryMethod = $this->resolveDeliveryMethod($deliveryMethodId);
         $cartItems = $this->resolveCartItems($items);
         $subtotal = $this->calculateSubtotal($cartItems);
-        $deliveryCost = $this->calculateDeliveryCost($deliveryMethod, $subtotal);
+        $totalWeightKg = $this->calculateTotalWeight($cartItems);
+        $wilaya = $wilayaId ? Wilaya::find($wilayaId) : null;
+        [$deliveryCost, $weightSurcharge] = $this->calculateDeliveryCost($deliveryMethod, $subtotal, $wilaya, $totalWeightKg, $deliveryType);
         $discountAmount = 0.0;
         $promoCodeId = null;
         $resolvedPromoCode = null;
@@ -291,10 +338,14 @@ class OrderService
             'cartItems' => $cartItems,
             'subtotal' => $subtotal,
             'deliveryCost' => $deliveryCost,
+            'weightSurcharge' => $weightSurcharge,
             'discountAmount' => $discountAmount,
             'promoCodeId' => $promoCodeId,
             'promoCode' => $resolvedPromoCode,
             'totalTtc' => $subtotal + $deliveryCost - $discountAmount,
+            'wilaya' => $wilaya,
+            'deliveryType' => $deliveryType,
+            'totalWeightKg' => $totalWeightKg,
         ];
     }
 

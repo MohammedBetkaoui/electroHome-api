@@ -28,6 +28,7 @@ class Product extends Model
         'color',
         'warranty_years',
         'stock',
+        'weight_kg',
         'is_active',
     ];
 

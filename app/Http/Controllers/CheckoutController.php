@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Order\PreviewOrderRequest;
 use App\Models\DeliveryMethod;
 use App\Models\ShippingAddress;
+use App\Models\WeightPricing;
+use App\Models\Wilaya;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +37,26 @@ class CheckoutController extends Controller
             ])
             ->values();
 
+        $wilayas = Wilaya::where('is_active', true)
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Wilaya $w) => [
+                'id' => $w->id,
+                'name' => $w->name,
+                'delivery_price' => $w->delivery_price,
+                'delivery_price_agency' => $w->delivery_price_agency,
+            ])
+            ->values();
+
+        $weightPricings = WeightPricing::orderBy('max_weight_kg')
+            ->get()
+            ->map(fn (WeightPricing $t) => [
+                'id' => $t->id,
+                'max_weight_kg' => $t->max_weight_kg,
+                'price' => $t->price,
+            ])
+            ->values();
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -43,6 +65,8 @@ class CheckoutController extends Controller
                     'free_threshold' => $rule ? (float) $rule->free_threshold : 70000.0,
                     'standard_fee' => $rule ? (float) $rule->standard_fee : 4000.0,
                 ],
+                'wilayas' => $wilayas,
+                'weight_pricings' => $weightPricings,
                 'payment_methods' => [
                     [
                         'value' => 'cash_on_delivery',
@@ -72,6 +96,7 @@ class CheckoutController extends Controller
     public function addresses(Request $request): JsonResponse
     {
         $addresses = ShippingAddress::query()
+            ->with('wilaya:id,name')
             ->where('user_id', $request->user()->id)
             ->orderByDesc('is_default')
             ->orderByDesc('id')
@@ -85,6 +110,7 @@ class CheckoutController extends Controller
                 'postal_code' => $address->postal_code,
                 'city' => $address->city,
                 'wilaya_id' => $address->wilaya_id,
+                'wilaya_name' => $address->wilaya?->name,
                 'phone' => $address->phone,
                 'is_default' => (bool) $address->is_default,
             ])
