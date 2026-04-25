@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -137,10 +138,21 @@ return new class extends Migration
                     ->cascadeOnDelete();
             });
         }
+
+        // Vue résumé notes produits
+        DB::statement('
+            CREATE OR REPLACE VIEW product_rating_summary AS
+            SELECT product_id,
+                   ROUND(AVG(rating), 1) AS avg_rating,
+                   COUNT(*)              AS review_count
+            FROM reviews
+            GROUP BY product_id
+        ');
     }
 
     public function down(): void
     {
+        DB::statement('DROP VIEW IF EXISTS product_rating_summary');
         Schema::dropIfExists('review_interactions');
     }
 };

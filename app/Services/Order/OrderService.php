@@ -22,7 +22,7 @@ class OrderService
     public function preview(array $payload): array
     {
         $checkout = $this->buildCheckoutSummary(
-            (int) $payload['delivery_method_id'],
+            isset($payload['delivery_method_id']) ? (int) $payload['delivery_method_id'] : null,
             $payload['items'],
             $payload['promo_code'] ?? null,
             isset($payload['wilaya_id']) ? (int) $payload['wilaya_id'] : null,
@@ -70,7 +70,7 @@ class OrderService
             $wilayaId = $shippingAddress->wilaya_id ?? ($request->input('address.wilaya_id') ? (int) $request->input('address.wilaya_id') : null);
 
             $checkout = $this->buildCheckoutSummary(
-                (int) $request->delivery_method_id,
+                $request->delivery_method_id ? (int) $request->delivery_method_id : null,
                 $request->items,
                 $request->promo_code,
                 $wilayaId,
@@ -304,11 +304,28 @@ class OrderService
         return [$discount, $promo->id, $promo];
     }
 
-    private function resolveDeliveryMethod(int $deliveryMethodId): DeliveryMethod
+    private function resolveDeliveryMethod(?int $deliveryMethodId): ?DeliveryMethod
     {
-        $deliveryMethod = DeliveryMethod::findOrFail($deliveryMethodId);
+        if ($deliveryMethodId !== null) {
+            $deliveryMethod = DeliveryMethod::find($deliveryMethodId);
 
-        if (! $deliveryMethod->is_active) {
+            if (! $deliveryMethod) {
+                throw ValidationException::withMessages([
+                    'delivery_method_id' => ['Methode de livraison invalide.'],
+                ]);
+            }
+        } else {
+            $deliveryMethod = DeliveryMethod::query()
+                ->where('is_active', 1)
+                ->where('name', 'standard')
+                ->first()
+                ?? DeliveryMethod::query()
+                    ->where('is_active', 1)
+                    ->orderBy('id')
+                    ->first();
+        }
+
+        if ($deliveryMethod && ! $deliveryMethod->is_active) {
             throw ValidationException::withMessages([
                 'delivery_method_id' => ['Cette methode de livraison n\'est pas disponible.'],
             ]);
@@ -317,14 +334,16 @@ class OrderService
         return $deliveryMethod;
     }
 
-    private function buildCheckoutSummary(int $deliveryMethodId, array $items, ?string $promoCode = null, ?int $wilayaId = null, string $deliveryType = 'home'): array
+    private function buildCheckoutSummary(?int $deliveryMethodId, array $items, ?string $promoCode = null, ?int $wilayaId = null, string $deliveryType = 'home'): array
     {
         $deliveryMethod = $this->resolveDeliveryMethod($deliveryMethodId);
         $cartItems = $this->resolveCartItems($items);
         $subtotal = $this->calculateSubtotal($cartItems);
         $totalWeightKg = $this->calculateTotalWeight($cartItems);
         $wilaya = $wilayaId ? Wilaya::find($wilayaId) : null;
-        [$deliveryCost, $weightSurcharge] = $this->calculateDeliveryCost($deliveryMethod, $subtotal, $wilaya, $totalWeightKg, $deliveryType);
+        [$deliveryCost, $weightSurcharge] = $deliveryMethod
+            ? $this->calculateDeliveryCost($deliveryMethod, $subtotal, $wilaya, $totalWeightKg, $deliveryType)
+            : [0.0, 0.0];
         $discountAmount = 0.0;
         $promoCodeId = null;
         $resolvedPromoCode = null;

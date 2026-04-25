@@ -86,6 +86,15 @@ class AuthService implements AuthServiceInterface
             ]);
         }
 
+        // Vérifier que le compte n'est pas bloqué
+        if ($user->client_status === 'blocked') {
+            Log::warning('Tentative de connexion d\'un compte bloqué', ['user_id' => $user->id, 'email' => $user->email]);
+
+            throw ValidationException::withMessages([
+                'email' => ['Votre compte a été suspendu. Veuillez contacter le support.'],
+            ]);
+        }
+
         // Révoquer les anciens tokens pour un seul actif à la fois (optionnel)
         // $this->tokenService->revokeAllTokens($user);
 

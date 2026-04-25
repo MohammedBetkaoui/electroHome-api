@@ -42,7 +42,7 @@ Route::prefix('auth')->name('auth.')->group(function () {
     Route::post('/password/reset', [PasswordResetController::class, 'reset'])->name('password.reset');
 
     // Routes protégées
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'not_blocked'])->group(function () {
         Route::get('/me', MeController::class)->name('me');
         Route::put('/me', [MeController::class, 'update'])->name('me.update');
         Route::put('/me/password', [MeController::class, 'updatePassword'])->name('me.update-password');
@@ -51,7 +51,7 @@ Route::prefix('auth')->name('auth.')->group(function () {
 });
 
 // ── Routes authentifiées (clients) ────────────────────────────────────────
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'not_blocked'])->group(function () {
 
     Route::get('/checkout/addresses', [CheckoutController::class, 'addresses'])->name('checkout.addresses');
 
